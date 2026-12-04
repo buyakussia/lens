@@ -8,8 +8,10 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use lens_core::claude::{self, Attachment, Event, Handle};
 use lens_core::config::{self, Config};
+use lens_core::files::{self, FileAccess};
 use lens_core::history::{self, Chat, Message};
 use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,6 +31,10 @@ pub struct Att {
 }
 
 struct Answer {
+    /// Колонка ответа: под текстом появляются карточки созданных файлов.
+    col: gtk::Box,
+    /// Папка файлов и её содержимое до ответа — чтобы найти новые файлы.
+    files_before: Option<(PathBuf, files::Snapshot)>,
     view: MarkdownView,
     status_box: gtk::Box,
     status: gtk::Label,
@@ -101,6 +107,96 @@ pub fn copy_to_clipboard(text: &str) {
 }
 
 /// Маленький логотип: линза с искрой.
+/// Открыть файл программой по умолчанию.
+fn open_path(path: &Path) {
+    let uri = gio::File::for_path(path).uri();
+    if let Err(e) = gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>) {
+        eprintln!("lens: не удалось открыть {}: {e}", path.display());
+    }
+}
+
+/// Показать файл в «Файлах» (выделенным); если файловый менеджер не умеет — открыть папку.
+fn show_in_folder(path: &Path) {
+    let uri = gio::File::for_path(path).uri().to_string();
+    let parent = path.parent().map(Path::to_path_buf);
+    glib::spawn_future_local(async move {
+        let ok = match gio::bus_get_future(gio::BusType::Session).await {
+            Ok(bus) => bus
+                .call_future(
+                    Some("org.freedesktop.FileManager1"),
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1",
+                    "ShowItems",
+                    Some(&(vec![uri], "").to_variant()),
+                    None,
+                    gio::DBusCallFlags::NONE,
+                    3000,
+                )
+                .await
+                .is_ok(),
+            Err(_) => false,
+        };
+        if !ok {
+            if let Some(dir) = parent {
+                open_path(&dir);
+            }
+        }
+    });
+}
+
+/// Карточка файла: значок по типу, имя, размер, «Открыть» и «Показать в папке».
+fn file_card(path: &Path) -> gtk::Widget {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class("lens-file");
+    let (ctype, _) = gio::content_type_guess(Some(path), None);
+    let icon = gtk::Image::from_gicon(&gio::content_type_get_icon(&ctype));
+    icon.set_pixel_size(32);
+    icon.set_valign(gtk::Align::Center);
+    row.append(&icon);
+
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    col.set_hexpand(true);
+    col.set_valign(gtk::Align::Center);
+    let name = gtk::Label::new(path.file_name().map(|n| n.to_string_lossy().to_string()).as_deref());
+    name.set_xalign(0.0);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    name.add_css_class("lens-file-name");
+    col.append(&name);
+    let size = std::fs::metadata(path).map(|m| glib::format_size(m.len()).to_string()).unwrap_or_default();
+    let kind = gio::content_type_get_description(&ctype);
+    let sub = gtk::Label::new(Some(&[size, kind.to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")));
+    sub.set_xalign(0.0);
+    sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    sub.add_css_class("dim");
+    col.append(&sub);
+    row.append(&col);
+
+    let open = gtk::Button::with_label("Открыть");
+    open.set_valign(gtk::Align::Center);
+    open.add_css_class("lens-file-open");
+    let p = path.to_path_buf();
+    open.connect_clicked(move |_| open_path(&p));
+    row.append(&open);
+
+    let folder = icon_button("folder-open-symbolic", "Показать в папке");
+    folder.set_valign(gtk::Align::Center);
+    let p = path.to_path_buf();
+    folder.connect_clicked(move |_| show_in_folder(&p));
+    row.append(&folder);
+
+    // двойной щелчок по карточке тоже открывает файл
+    let click = gtk::GestureClick::new();
+    let p = path.to_path_buf();
+    click.connect_pressed(move |_, n, _, _| {
+        if n == 2 {
+            open_path(&p);
+        }
+    });
+    row.add_controller(click);
+    row.set_tooltip_text(Some(&path.display().to_string()));
+    row.upcast()
+}
+
 pub fn logo(size: i32) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::new();
     a.set_content_width(size);
@@ -827,6 +923,19 @@ impl ChatView {
         self.0.msgs.append(w);
     }
 
+    /// Карточки созданных файлов под ответом.
+    fn append_files(col: &gtk::Box, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        list.add_css_class("lens-files");
+        for p in paths {
+            list.append(&file_card(p));
+        }
+        col.append(&list);
+    }
+
     pub fn show_error(&self, text: &str) {
         let (w, _, _, _) = self.assistant_widget(&format!("⚠ {text}"), true);
         self.append_msg(&w);
@@ -853,6 +962,8 @@ impl ChatView {
                 self.append_msg(&w);
             } else {
                 let (w, _, _, _) = self.assistant_widget(&m.text, m.error);
+                let existing: Vec<PathBuf> = m.files.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+                Self::append_files(&w, &existing);
                 self.append_msg(&w);
             }
         }
@@ -900,16 +1011,20 @@ impl ChatView {
             if chat.messages.is_empty() {
                 chat.title = Chat::make_title(&shown, &labels);
             }
-            chat.messages.push(Message { role: "user".into(), text: shown, attachments: labels, error: false });
+            chat.messages.push(Message { role: "user".into(), text: shown, attachments: labels, error: false, files: vec![] });
             chat.updated = lens_core::now();
         }
+
+        let cfg = i.cfg.borrow().clone();
+        let access = cfg.files_enabled.then(|| FileAccess::from_config(&cfg.files_dir));
+        let files_before = access.as_ref().map(|fa| (fa.dir.clone(), files::snapshot(&fa.dir)));
 
         let (w, view, status_box, status) = self.assistant_widget("", false);
         status_box.set_visible(true);
         self.append_msg(&w);
-        *i.answer.borrow_mut() = Some(Answer { view, status_box, status, text: String::new(), render_pending: false });
+        *i.answer.borrow_mut() =
+            Some(Answer { col: w, files_before, view, status_box, status, text: String::new(), render_pending: false });
 
-        let cfg = i.cfg.borrow().clone();
         let req = claude::Request {
             question,
             attachments: atts.into_iter().map(|a| a.att).collect(),
@@ -918,6 +1033,7 @@ impl ChatView {
             style_hint: BRIEF.into(),
             session: i.chat.borrow().session.clone(),
             timeout: Duration::from_secs(cfg.timeout_secs),
+            files: access,
         };
         let (tx, rx) = async_channel::unbounded::<Event>();
         match claude::ask(req, &history::work_dir(), move |ev| {
@@ -992,6 +1108,14 @@ impl ChatView {
         if text.trim().is_empty() {
             text = result.unwrap_or_default();
         }
+        let created: Vec<PathBuf> = ans
+            .as_ref()
+            .and_then(|a| a.files_before.as_ref())
+            .map(|(dir, before)| files::changed(dir, before))
+            .unwrap_or_default();
+        if text.trim().is_empty() && !created.is_empty() {
+            text = "Готово.".into();
+        }
         let is_error = error.is_some() && text.trim().is_empty();
         if is_error {
             text = format!("⚠ {}", error.unwrap_or_default());
@@ -1002,11 +1126,13 @@ impl ChatView {
                 a.view.widget.add_css_class("lens-error");
             }
             a.view.set_text(if text.trim().is_empty() { "_Остановлено._" } else { &text });
+            Self::append_files(&a.col, &created);
         }
         {
             let mut chat = self.0.chat.borrow_mut();
             if !text.trim().is_empty() {
-                chat.messages.push(Message { role: "assistant".into(), text, attachments: vec![], error: is_error });
+                let files = created.iter().map(|f| f.display().to_string()).collect();
+                chat.messages.push(Message { role: "assistant".into(), text, attachments: vec![], error: is_error, files });
             }
             chat.updated = lens_core::now();
             let _ = history::save(&chat);

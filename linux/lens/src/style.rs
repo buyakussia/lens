@@ -67,6 +67,16 @@ button.lens-chip-x { min-width: 22px; min-height: 22px; padding: 0; border-radiu
 .lens-user label { font-size: 14.5px; }
 .lens-msg-atts label { font-size: 12.5px; opacity: 0.7; }
 .lens-error { color: @error_color; }
+/* созданные Claude файлы */
+.lens-files { margin-top: 4px; }
+.lens-file {
+  background: alpha(@window_fg_color, 0.06); border-radius: 12px; padding: 8px 8px 8px 10px;
+  transition: background 150ms ease;
+}
+.lens-file:hover { background: alpha(@window_fg_color, 0.1); }
+.lens-file-name { font-size: 13.5px; font-weight: 600; }
+.lens-file .dim { font-size: 12px; opacity: 0.6; }
+button.lens-file-open { border-radius: 99px; padding: 2px 12px; min-height: 26px; font-size: 13px; }
 .lens-status { font-size: 13px; opacity: 0.65; }
 
 .md { font-size: 14.5px; }

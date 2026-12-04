@@ -16,6 +16,8 @@ pub struct Message {
     /// Подписи вложений: «Фрагмент экрана», «report.pdf»…
     pub attachments: Vec<String>,
     pub error: bool,
+    /// Файлы, которые Claude создал в этом ответе (полные пути).
+    pub files: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

@@ -57,6 +57,8 @@ pub struct Request {
     /// id сессии Claude Code, чтобы продолжить разговор.
     pub session: Option<String>,
     pub timeout: Duration,
+    /// Разрешить создавать файлы (None — только читать и искать в интернете).
+    pub files: Option<crate::files::FileAccess>,
 }
 
 /// События, которые приходят во время ответа.
@@ -255,9 +257,22 @@ where
             "stream-json",
             "--verbose",
             "--include-partial-messages",
-            "--allowedTools",
-            "Read,WebSearch,WebFetch",
         ]);
+    let mut tools: Vec<String> = ["Read", "WebSearch", "WebFetch"].map(String::from).to_vec();
+    let mut system_prompt = req.system_prompt.trim().to_string();
+    if let Some(fa) = &req.files {
+        std::fs::create_dir_all(&fa.dir).map_err(|e| format!("Не удалось создать папку {}: {e}", fa.dir.display()))?;
+        let _ = std::fs::create_dir_all(crate::files::scripts_dir(work_dir));
+        tools.extend(crate::files::allowed_tools(fa, work_dir));
+        cmd.arg("--add-dir").arg(&fa.dir);
+        cmd.args(["--settings", crate::files::SANDBOX_SETTINGS]);
+        // кэш matplotlib — в рабочую папку: остальной дом в песочнице только для чтения
+        cmd.env("MPLCONFIGDIR", work_dir.join(".matplotlib"));
+        let extra = crate::files::instructions(fa, work_dir);
+        system_prompt = if system_prompt.is_empty() { extra } else { format!("{system_prompt}\n\n{extra}") };
+    }
+    // список одним аргументом через запятую: иначе флаг заберёт и следующие аргументы
+    cmd.arg("--allowedTools").arg(tools.join(","));
     let mut dirs: Vec<&Path> = vec![];
     for a in &req.attachments {
         if let Attachment::File { path, .. } = a {
@@ -274,8 +289,8 @@ where
     if !req.model.trim().is_empty() {
         cmd.args(["--model", req.model.trim()]);
     }
-    if !req.system_prompt.trim().is_empty() {
-        cmd.args(["--append-system-prompt", req.system_prompt.trim()]);
+    if !system_prompt.is_empty() {
+        cmd.args(["--append-system-prompt", &system_prompt]);
     }
     if let Some(s) = req.session.as_deref().filter(|s| !s.is_empty()) {
         cmd.args(["--resume", s]);
@@ -400,6 +415,10 @@ pub fn tool_status(name: &str) -> &'static str {
         "WebSearch" => "Ищет в интернете…",
         "WebFetch" => "Читает страницу…",
         "Read" => "Открывает вложение…",
+        "Write" => "Создаёт файл…",
+        "Edit" => "Правит файл…",
+        "Bash" => "Собирает документ…",
+        "Glob" => "Смотрит папку…",
         _ => "Думает…",
     }
 }

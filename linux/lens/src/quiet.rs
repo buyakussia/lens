@@ -205,6 +205,7 @@ impl Quiet {
                 text: String::new(),
                 attachments: vec!["Снимок экрана".into()],
                 error: false,
+                files: vec![],
             });
         }
         let req = claude::Request {
@@ -215,6 +216,7 @@ impl Quiet {
             style_hint: QUIET_HINT.into(),
             session: None,
             timeout: Duration::from_secs(cfg.timeout_secs),
+            files: None, // тихий режим — только быстрый ответ, без создания файлов
         };
         let (tx, rx) = async_channel::unbounded::<Event>();
         match claude::ask(req, &history::work_dir(), move |ev| {
@@ -276,7 +278,7 @@ impl Quiet {
         self.status.set_text("Lens");
         {
             let mut chat = self.chat.borrow_mut();
-            chat.messages.push(Message { role: "assistant".into(), text, attachments: vec![], error: is_error });
+            chat.messages.push(Message { role: "assistant".into(), text, attachments: vec![], error: is_error, files: vec![] });
             chat.updated = lens_core::now();
             let _ = history::save(&chat);
         }

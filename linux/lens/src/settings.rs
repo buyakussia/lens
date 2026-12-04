@@ -22,6 +22,79 @@ pub fn hotkeys() -> hotkeys::Hotkeys {
     }
 }
 
+/// Создание файлов: включить и выбрать папку.
+fn files_group(cfg: &Rc<RefCell<Config>>, save: &Rc<dyn Fn()>, dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
+    let has_python = lens_core::files::python().is_some();
+    let g = adw::PreferencesGroup::builder()
+        .title("Файлы")
+        .description(if has_python {
+            "Claude может сам делать документы, таблицы, презентации и PDF и сохранять их в эту папку"
+        } else {
+            "Для DOCX, PPTX, XLSX и PDF запустите install.sh заново — он установит нужные библиотеки. \
+             Пока Claude делает только текстовые файлы."
+        })
+        .build();
+    let on = adw::SwitchRow::builder()
+        .title("Создавать файлы")
+        .subtitle("Запись только в эту папку, команды — в песочнице")
+        .active(cfg.borrow().files_enabled)
+        .build();
+    let (c, s) = (cfg.clone(), save.clone());
+    on.connect_active_notify(move |r| {
+        c.borrow_mut().files_enabled = r.is_active();
+        s();
+    });
+    g.add(&on);
+
+    let dir_row = adw::ActionRow::builder().title("Папка для файлов").build();
+    let show_dir = {
+        let (c, row) = (cfg.clone(), dir_row.clone());
+        move || {
+            let d = lens_core::files::output_dir(&c.borrow().files_dir);
+            let home = glib::home_dir();
+            let shown = match d.strip_prefix(&home) {
+                Ok(rest) => format!("~/{}", rest.display()),
+                Err(_) => d.display().to_string(),
+            };
+            row.set_subtitle(&glib::markup_escape_text(&shown));
+        }
+    };
+    show_dir();
+    let choose = gtk::Button::with_label("Изменить…");
+    choose.set_valign(gtk::Align::Center);
+    let (c, s, d) = (cfg.clone(), save.clone(), dialog.clone());
+    let show = Rc::new(show_dir);
+    let show2 = show.clone();
+    choose.connect_clicked(move |_| {
+        let fd = gtk::FileDialog::builder().title("Папка для файлов Lens").modal(true).build();
+        fd.set_initial_folder(Some(&gtk::gio::File::for_path(lens_core::files::output_dir(&c.borrow().files_dir))));
+        let parent = d.root().and_downcast::<gtk::Window>();
+        let (c, s, show) = (c.clone(), s.clone(), show2.clone());
+        fd.select_folder(parent.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
+            if let Ok(Some(path)) = res.map(|f| f.path()) {
+                c.borrow_mut().files_dir = path.display().to_string();
+                s();
+                show();
+            }
+        });
+    });
+    dir_row.add_suffix(&choose);
+    let reset = gtk::Button::from_icon_name("edit-undo-symbolic");
+    reset.set_tooltip_text(Some("Вернуть ~/Documents/Lens"));
+    reset.add_css_class("flat");
+    reset.set_valign(gtk::Align::Center);
+    let (c, s) = (cfg.clone(), save.clone());
+    reset.connect_clicked(move |_| {
+        c.borrow_mut().files_dir.clear();
+        s();
+        show();
+    });
+    dir_row.add_suffix(&reset);
+    on.bind_property("active", &dir_row, "sensitive").sync_create().build();
+    g.add(&dir_row);
+    g
+}
+
 fn model_row(title: &str, subtitle: &str, current: &str) -> adw::ComboRow {
     let names: Vec<&str> = config::MODELS.iter().map(|(_, l)| *l).collect();
     let row = adw::ComboRow::builder().title(title).subtitle(subtitle).build();
@@ -98,6 +171,9 @@ pub fn open(cfg: Rc<RefCell<Config>>, on_change: Rc<dyn Fn()>) {
     });
     g.add(&sp);
     page.add(&g);
+
+    let save_dyn: Rc<dyn Fn()> = save.clone();
+    page.add(&files_group(&cfg, &save_dyn, &dialog));
 
     let g = adw::PreferencesGroup::builder().title("Система").build();
     let auto = adw::SwitchRow::builder().title("Запускать при входе в систему").subtitle("Lens ждёт в фоне и открывается мгновенно").build();

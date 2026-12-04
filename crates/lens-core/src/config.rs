@@ -22,6 +22,10 @@ pub struct Config {
     pub actions: Vec<Action>,
     /// Сколько секунд ждать ответа, прежде чем остановить Claude.
     pub timeout_secs: u64,
+    /// Разрешить Claude создавать файлы (DOCX, PPTX, XLSX, PDF…) в чате.
+    pub files_enabled: bool,
+    /// Куда сохранять созданные файлы: "" — ~/Documents/Lens.
+    pub files_dir: String,
 }
 
 impl Default for Config {
@@ -32,6 +36,8 @@ impl Default for Config {
             system_prompt: "Отвечай по-русски, кратко.".into(),
             actions: default_actions(),
             timeout_secs: 300,
+            files_enabled: true,
+            files_dir: String::new(),
         }
     }
 }

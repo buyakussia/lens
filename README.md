@@ -25,6 +25,7 @@
 - Ответ печатается потоком, с Markdown, таблицами и блоками кода с кнопкой «Копировать».
 - **Быстрые действия** («Перевести», «Объяснить», «Распознать текст»…) появляются над полем ввода, когда что-то прикреплено; <kbd>Alt</kbd>+<kbd>1…9</kbd>. Их можно менять в настройках.
 - Если хочется сразу выделять область по сочетанию клавиш, назначьте его в настройках («Сразу выделить область и спросить», команда `lens --select`).
+- **Файлы**: попросите «сделай презентацию», «оформи это в Word», «таблицу Excel с расчётом», «PDF-памятку» — Claude сам создаст DOCX, PPTX, XLSX, PDF, CSV, HTML, график или код. Готовый файл появляется под ответом с кнопками «Открыть» и «Показать в папке». Файлы сохраняются в `~/Documents/Lens` (папку можно сменить в настройках, там же создание файлов выключается).
 - <kbd>Ctrl</kbd>+<kbd>H</kbd> — история чатов, <kbd>Ctrl</kbd>+<kbd>N</kbd> — новый чат, <kbd>Esc</kbd> — закрыть.
 
 **Снимки экрана не сохраняются на диск.** Выделенная область передаётся Claude прямо в сообщении и живёт только в памяти, пока открыт чат.
@@ -79,6 +80,8 @@ macos/, windows/    план нативных версий (пока не нач
 
 ## Конфиденциальность
 
+Создавая файлы, Claude может записывать только в папку файлов и во временную папку Lens для своих скриптов; из команд ему доступен только Python из окружения Lens (`~/.local/share/lens/tools`, ставит `install.sh`), и запускается он в песочнице Claude Code — без сети и без права записи в остальные папки.
+
 Всё хранится у вас: история чатов — в `~/.local/share/lens`, история буфера — в `~/.local/share/clipboard-history`. Claude (через Claude Code) получает только то, что вы сами отправили.
 
 ## Лицензия
@@ -89,7 +92,7 @@ MIT — см. [LICENSE](LICENSE).
 
 ## English summary
 
-**Lens** — <kbd>Super</kbd>+<kbd>C</kbd> opens a chat bar (attach files, pick the model inline); its "select area" button (<kbd>Ctrl</kbd>+<kbd>S</kbd>) freezes the screen with a glowing edge, and the area you drag over comes back into the chat as an attachment. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> is a *quiet mode*: Lens looks at the whole screen and answers in a small corner popup that never takes focus. Screenshots are never written to disk. Answers come from the `claude` CLI you have installed and signed in to.
+**Lens** — <kbd>Super</kbd>+<kbd>C</kbd> opens a chat bar (attach files, pick the model inline); its "select area" button (<kbd>Ctrl</kbd>+<kbd>S</kbd>) freezes the screen with a glowing edge, and the area you drag over comes back into the chat as an attachment. <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> is a *quiet mode*: Lens looks at the whole screen and answers in a small corner popup that never takes focus. Ask for a document, deck, spreadsheet or PDF and Claude creates it (DOCX, PPTX, XLSX, PDF…) in `~/Documents/Lens`, shown under the answer with Open / Show in folder buttons; writes are limited to that folder and scripts run in Claude Code's sandbox. Screenshots are never written to disk. Answers come from the `claude` CLI you have installed and signed in to.
 
 **Clipboard History** — <kbd>Super</kbd>+<kbd>V</kbd> like on Windows: text, rich text (HTML) and images, pinning, search, paste as plain text. Unlike Windows, the whole history survives reboots and limits are higher (200 items, images up to 16 MB, both configurable).
 

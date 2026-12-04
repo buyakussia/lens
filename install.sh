@@ -36,6 +36,27 @@ if [ -f "$HERE/Cargo.toml" ]; then
 fi
 # иначе это готовый архив из Releases: программы уже лежат в target/release
 
+# --- Python с библиотеками, чтобы Claude мог делать DOCX, PPTX, XLSX и PDF (около 230 МБ).
+#     Отключить: LENS_NO_FILES=1 ./install.sh
+if want lens && [ -z "${LENS_NO_FILES:-}" ]; then
+  DATA="${XDG_DATA_HOME:-$HOME/.local/share}/lens"
+  TOOLS="$DATA/tools"
+  LIBS="python-docx python-pptx openpyxl reportlab pypdf matplotlib"
+  if ! command -v python3 >/dev/null; then
+    echo "⚠ Нет python3 — Claude будет создавать только текстовые файлы."
+  elif [ -x "$TOOLS/bin/python" ] && "$TOOLS/bin/python" -c "import docx, pptx, openpyxl, reportlab, pypdf, matplotlib" 2>/dev/null; then
+    echo "✓ библиотеки для документов уже установлены"
+  else
+    echo "Установка библиотек для документов (DOCX, PPTX, XLSX, PDF)…"
+    if python3 -m venv "$TOOLS" && "$TOOLS/bin/pip" install -q --disable-pip-version-check $LIBS; then
+      echo "✓ библиотеки для документов"
+    else
+      echo "⚠ Не удалось установить библиотеки (нужны python3-venv и интернет)."
+      echo "  Claude будет создавать только текстовые файлы. Повторить: ./install.sh lens"
+    fi
+  fi
+fi
+
 # --- остановить запущенные версии (в том числе прежнюю на Python)
 stop() { "$PREFIX/bin/$1" --quit >/dev/null 2>&1 || true; }
 want lens && stop lens
@@ -69,6 +90,6 @@ want lens && (setsid "$PREFIX/bin/lens" --background >/dev/null 2>&1 < /dev/null
 want clipboard && (setsid "$PREFIX/bin/clipboard-history" --background >/dev/null 2>&1 < /dev/null &)
 echo
 echo "Готово."
-want lens && echo "  Lens: Super+C — выделить область и спросить, Super+Alt+C — тихий вопрос по экрану."
+want lens && echo "  Lens: Super+C — чат (в нём можно выделить область экрана и попросить сделать файл), Super+Alt+C — тихий вопрос по экрану."
 want clipboard && echo "  Clipboard History: Super+V."
 echo "  Первый раз Lens попросит разрешить снимки экрана, а история буфера — автовставку."
